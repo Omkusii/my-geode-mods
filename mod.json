@@ -1,0 +1,25 @@
+{
+    "dependencies": {
+        "geode.node-ids": ">=v1.25.0"
+    },
+    "description": "Install Omkusii's Geode mods straight from GitHub, without leaving the game.",
+    "developer": "Omkusii",
+    "gd": {
+        "android": "2.2091"
+    },
+    "geode": "6.1.0",
+    "id": "omkaa.installer",
+    "links": {
+        "source": "https://github.com/Omkusii/my-geode-mods"
+    },
+    "name": "Omkusii Mod Installer",
+    "resources": {
+        "sprites": [
+            "resources/installer-button.png"
+        ]
+    },
+    "tags": [
+        "utility"
+    ],
+    "version": "v1.0.0"
+}
