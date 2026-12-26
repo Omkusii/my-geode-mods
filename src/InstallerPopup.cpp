@@ -123,6 +123,15 @@ std::string inspectPackage(ByteVector const& package, CatalogEntry& entry) {
         return fmt::format("Made for GD {}, you have {}", *gdAndroid, gameVersion);
     }
 
+    if (unzip.hasEntry("logo.png")) {
+        if (auto logoRes = unzip.extract("logo.png")) {
+            auto logo = std::move(logoRes.unwrap());
+            if (!logo.empty() && logo.size() <= 2 * 1024 * 1024) {
+                entry.logoData = std::make_shared<ByteVector>(std::move(logo));
+            }
+        }
+    }
+
     if (!unzip.hasEntry(entry.id + ".android64.so")) {
         if (unzip.hasEntry(entry.id + ".android32.so")) {
             return "Only 32-bit Android binary inside";
@@ -280,6 +289,34 @@ CCLabelBMFont* makeLabel(std::string const& text, char const* font, float scale,
     return label;
 }
 
+
+// Builds a sprite from a mod's logo.png bytes, or nullptr when the package
+// has no usable logo.
+CCSprite* makeLogoSprite(CatalogEntry const& entry) {
+    if (!entry.logoData || entry.logoData->empty()) return nullptr;
+    auto image = new CCImage();
+    bool ok = image->initWithImageData(
+        entry.logoData->data(), entry.logoData->size(), CCImage::kFmtPng);
+    if (!ok) {
+        delete image;
+        return nullptr;
+    }
+    auto texture = new CCTexture2D();
+    ok = texture->initWithImage(image);
+    image->release();
+    if (!ok) {
+        delete texture;
+        return nullptr;
+    }
+    texture->autorelease();
+    auto sprite = CCSprite::createWithTexture(texture);
+    if (!sprite) return nullptr;
+    auto size = sprite->getContentSize();
+    float scale = 40.f / std::max(size.width, size.height);
+    sprite->setScale(scale);
+    return sprite;
+}
+
 } // namespace
 
 InstallerPopup* InstallerPopup::create() {
@@ -293,37 +330,49 @@ InstallerPopup* InstallerPopup::create() {
 }
 
 bool InstallerPopup::init() {
-    if (!Popup::init(440.f, 280.f)) return false;
-    this->setTitle("Omkusii Mod Installer");
+    if (!Popup::init(460.f, 300.f)) return false;
     this->setID("installer-popup"_spr);
 
-    m_statusLabel = makeLabel("Loading catalog from GitHub...", "chatFont.fnt", 0.6f,
-                              {200, 255, 200});
-    m_statusLabel->setAnchorPoint({0.5f, 0.5f});
-    m_mainLayer->addChildAtPosition(m_statusLabel, Anchor::Top, {0.f, -42.f});
+    // Jade-style panel: dark body, teal frame, title inside the top bar.
+    if (m_bgSprite) m_bgSprite->setVisible(false);
+    auto panel = CCSprite::create("panel-bg.png"_spr);
+    panel->setPosition({230.f, 150.f});
+    m_mainLayer->addChild(panel, -1);
 
-    m_scroll = ScrollLayer::create({404.f, 156.f});
-    m_scroll->m_contentLayer->setLayout(ScrollLayer::createDefaultListLayout(4.f));
-    m_mainLayer->addChildAtPosition(m_scroll, Anchor::Center, {-202.f, -84.f});
+    auto title = makeLabel("OMKUSII MOD INSTALLER", "bigFont.fnt", 0.52f);
+    title->setAnchorPoint({0.5f, 0.5f});
+    title->setPosition({230.f, 278.f});
+    m_mainLayer->addChild(title);
+
+    // Inner body of the panel texture: x 25..435, y 44..256.
+    m_scroll = ScrollLayer::create({406.f, 208.f});
+    m_scroll->setPosition({27.f, 46.f});
+    m_mainLayer->addChild(m_scroll);
+
+    m_statusLabel = makeLabel("Loading catalog from GitHub...", "chatFont.fnt", 0.55f,
+                              {210, 245, 225});
+    m_statusLabel->setAnchorPoint({0.5f, 0.5f});
+    m_statusLabel->setPosition({230.f, 22.f});
+    m_mainLayer->addChild(m_statusLabel);
 
     auto menu = CCMenu::create();
     menu->setPosition({0.f, 0.f});
     m_mainLayer->addChild(menu);
 
     auto refreshSprite = ButtonSprite::create("REFRESH");
-    refreshSprite->setScale(0.5f);
+    refreshSprite->setScale(0.42f);
     m_refreshButton = CCMenuItemExt::createSpriteExtra(
         refreshSprite, [this](CCMenuItemSpriteExtra*) { this->fetchCatalog(); });
     m_refreshButton->setID("refresh-button"_spr);
-    m_refreshButton->setPosition({396.f, 252.f});
+    m_refreshButton->setPosition({412.f, 278.f});
     menu->addChild(m_refreshButton);
 
     auto restartSprite = ButtonSprite::create("RESTART");
-    restartSprite->setScale(0.7f);
+    restartSprite->setScale(0.55f);
     m_restartButton = CCMenuItemExt::createSpriteExtra(
         restartSprite, [this](CCMenuItemSpriteExtra*) { this->onRestart(); });
     m_restartButton->setID("restart-button"_spr);
-    m_restartButton->setPosition({220.f, 24.f});
+    m_restartButton->setPosition({412.f, 22.f});
     m_restartButton->setVisible(false);
     menu->addChild(m_restartButton);
 
@@ -441,83 +490,103 @@ void InstallerPopup::rebuildList() {
     auto content = m_scroll->m_contentLayer;
     content->removeAllChildren();
 
+    constexpr float kRowW = 406.f;
+    constexpr float kRowH = 52.f;
+    constexpr float kGap = 2.f;
+    float totalH = std::max(208.f,
+        static_cast<float>(m_entries.size()) * (kRowH + kGap));
+    content->setContentSize({kRowW, totalH});
+
     for (size_t i = 0; i < m_entries.size(); ++i) {
         auto const& entry = m_entries[i];
         auto card = CCNode::create();
-        card->setContentSize({396.f, 54.f});
-        card->setAnchorPoint({0.5f, 0.5f});
+        card->setContentSize({kRowW, kRowH});
+        card->setAnchorPoint({0.f, 0.f});
+        card->setPosition({0.f, totalH - (static_cast<float>(i) + 1.f) * (kRowH + kGap)});
 
-        auto bg = CCLayerColor::create({0, 0, 0, 110}, 396.f, 54.f);
+        // Alternating dark row + separator line, Jade-style.
+        auto bg = CCLayerColor::create(
+            i % 2 == 0 ? ccc4(255, 255, 255, 10) : ccc4(0, 0, 0, 36),
+            kRowW, kRowH);
         card->addChild(bg);
-        auto stripe = CCLayerColor::create(
-            entry.problem.empty() ? ccc4(64, 224, 64, 255) : ccc4(224, 160, 64, 255),
-            4.f, 54.f);
-        card->addChild(stripe);
+        auto line = CCLayerColor::create({0, 0, 0, 90}, kRowW, 1.f);
+        card->addChild(line);
+
+        // Mod logo from inside the package (fallback: our plane button).
+        if (auto logo = makeLogoSprite(entry)) {
+            logo->setPosition({28.f, kRowH / 2.f});
+            card->addChild(logo);
+        } else {
+            auto fallback = CCSprite::create("installer-button.png"_spr);
+            fallback->setScale(1.25f);
+            fallback->setPosition({28.f, kRowH / 2.f});
+            card->addChild(fallback);
+        }
 
         std::string title = entry.metadataLoaded && !entry.name.empty()
             ? entry.name
             : entry.fileName;
-        auto titleLabel = makeLabel(title, "bigFont.fnt", 0.42f);
-        titleLabel->limitLabelWidth(250.f, 0.42f, 0.2f);
-        titleLabel->setPosition({12.f, 40.f});
+        auto titleLabel = makeLabel(title, "bigFont.fnt", 0.44f);
+        titleLabel->limitLabelWidth(270.f, 0.44f, 0.2f);
+        titleLabel->setPosition({58.f, 36.f});
         card->addChild(titleLabel);
 
         std::string sub;
+        ccColor3B subColor = {165, 205, 180};
         if (!entry.metadataLoaded) {
             sub = "Reading mod.json...";
         } else if (!entry.problem.empty()) {
             sub = entry.problem;
+            subColor = {255, 190, 120};
         } else {
             sub = entry.version;
-            if (!entry.developer.empty()) sub += " by " + entry.developer;
-            if (!entry.description.empty()) sub += " - " + entry.description;
+            if (!entry.description.empty()) sub += "  " + entry.description;
+            else if (!entry.developer.empty()) sub += "  by " + entry.developer;
         }
-        auto subLabel = makeLabel(sub, "chatFont.fnt", 0.55f,
-            entry.problem.empty() ? ccColor3B{210, 210, 210} : ccColor3B{255, 190, 120});
-        subLabel->limitLabelWidth(262.f, 0.55f, 0.3f);
-        subLabel->setPosition({12.f, 17.f});
+        auto subLabel = makeLabel(sub, "chatFont.fnt", 0.58f, subColor);
+        subLabel->limitLabelWidth(272.f, 0.58f, 0.3f);
+        subLabel->setPosition({58.f, 15.f});
         card->addChild(subLabel);
 
-        // Button state: DOWNLOAD / UPDATE / INSTALLED / BLOCKED.
-        std::string buttonText = "DOWNLOAD";
+        // Round action button, Jade-style: green arrow = download,
+        // orange arrow = update, gear = installed, X = blocked.
+        char const* icon = "icon-download.png";
         bool enabled = entry.metadataLoaded && entry.problem.empty();
         if (!entry.metadataLoaded) {
-            buttonText = "...";
+            icon = "icon-loading.png";
             enabled = false;
         } else if (!entry.problem.empty()) {
-            buttonText = "BLOCKED";
+            icon = "icon-blocked.png";
             enabled = false;
         } else if (entry.installedNow) {
-            buttonText = "INSTALLED";
+            icon = "icon-installed.png";
             enabled = false;
         } else if (auto current = installedVersion(entry.id)) {
             auto catalog = VersionInfo::parse(entry.version);
             if (catalog && catalog.unwrap() > *current) {
-                buttonText = "UPDATE";
+                icon = "icon-update.png";
             } else {
-                buttonText = "INSTALLED";
+                icon = "icon-installed.png";
                 enabled = false;
             }
         }
 
-        auto buttonSprite = ButtonSprite::create(buttonText.c_str());
-        buttonSprite->setScale(0.55f);
+        auto buttonSprite = CCSprite::create(fmt::format("{}"_spr, icon).c_str());
+        buttonSprite->setScale(0.58f);
         auto button = CCMenuItemExt::createSpriteExtra(
             buttonSprite, [this, i](CCMenuItemSpriteExtra*) { this->installEntry(i); });
         button->setID(fmt::format("download-button-{}", i));
         button->setEnabled(enabled);
-        if (!enabled) buttonSprite->setColor({150, 150, 150});
 
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
-        button->setPosition({340.f, 27.f});
+        button->setPosition({kRowW - 30.f, kRowH / 2.f});
         menu->addChild(button);
         card->addChild(menu);
 
         content->addChild(card);
     }
 
-    content->updateLayout();
     m_scroll->scrollToTop();
 }
 

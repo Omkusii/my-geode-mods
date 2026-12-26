@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.0
+
+- New Jade-style installer window: dark panel with a teal frame, title in
+  the top bar, catalog rows with each mod's own logo, and round action
+  buttons (green arrow = download, orange arrow = update, gear =
+  installed, X = blocked).
+- Fixed catalog rows being shifted outside the window.
+
 ## v1.0.0
 
 - First release for Geometry Dash 2.2091 / Geode 6.1.0 (Android arm64).

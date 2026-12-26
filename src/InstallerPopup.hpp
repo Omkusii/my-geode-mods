@@ -36,6 +36,9 @@ struct CatalogEntry {
     // have to fetch the same file twice. Dropped for very large packages,
     // which are downloaded again on install instead.
     std::shared_ptr<geode::ByteVector> cachedPackage;
+
+    // logo.png extracted from the package, shown on the catalog row.
+    std::shared_ptr<geode::ByteVector> logoData;
 };
 
 class InstallerPopup : public geode::Popup {

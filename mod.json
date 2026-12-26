@@ -15,11 +15,17 @@
     "name": "Omkusii Mod Installer",
     "resources": {
         "sprites": [
-            "resources/installer-button.png"
+            "resources/installer-button.png",
+            "resources/panel-bg.png",
+            "resources/icon-download.png",
+            "resources/icon-update.png",
+            "resources/icon-installed.png",
+            "resources/icon-blocked.png",
+            "resources/icon-loading.png"
         ]
     },
     "tags": [
         "utility"
     ],
-    "version": "v1.0.0"
+    "version": "v1.1.0"
 }
